@@ -86,7 +86,7 @@ async function abrir(c){
   try{
     const r=await fetch('c/'+c+'.enc',{cache:'no-store'}); if(!r.ok) throw new Error('No encontré el generador de '+CORTES[c]);
     const o=await r.json(); const html=td.decode(await gunzip(await open_(await aesKey(ub(YO.keys[c])),o)));
-    try{ sessionStorage.setItem('fxe_login_pw',YO.bk||PW); if(U.jefa) sessionStorage.setItem('fxe_jefa_key',JSON.stringify(U.jefa)); else sessionStorage.removeItem('fxe_jefa_key'); }catch(x){}
+    try{ sessionStorage.setItem('fxe_login_pw',YO.bk||PW); sessionStorage.setItem('fxe_user',YO.n); if(YO.par) sessionStorage.setItem('fxe_par',YO.par); else sessionStorage.removeItem('fxe_par'); if(U.jefa) sessionStorage.setItem('fxe_jefa_key',JSON.stringify(U.jefa)); else sessionStorage.removeItem('fxe_jefa_key'); }catch(x){}
     document.open(); document.write(html); document.close();
   }catch(x){ console.error(x); $('mErr').textContent=x.message||'No pude abrir el corte.'; }
 }
@@ -136,7 +136,7 @@ function editar(i){
     $('eErr').textContent='Guardando…';
     try{
       const keys={}; cortes.forEach(c=>keys[c]=YO.all[c]);
-      const bk=d.bk||b64(rnd(32)); const pay={n,e,rol,cortes,keys,bk}; if(rol==='admin'){ pay.adm=YO.adm; pay.all=YO.all; }
+      const bk=d.bk||b64(rnd(32)); const pay={n,e,rol,cortes,keys,bk}; if(cortes.some(c=>c==='FSR'||c==='FSRR_FXE'||c==='TODOS')) pay.par=YO.par; if(rol==='admin'){ pay.adm=YO.adm; pay.all=YO.all; pay.par=YO.par; }
       const salt=rnd(16); const k=await kek(p,salt,U.iter);
       const entry={id:await idDe(e),salt:b64(salt),wrap:await seal(k,te.encode(JSON.stringify(pay)))};
       U.users=U.users.filter(x=>x.id!==entry.id).concat([entry]);
