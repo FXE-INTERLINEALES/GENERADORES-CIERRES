@@ -1,0 +1,7 @@
+# Nunca subir generadores sin cifrar, bases ni secretos
+Generador_Cierres_*.html
+secretos*.json
+*.xlsx
+*.csv
+*.zip
+*.fxekey

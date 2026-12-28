@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Generadores de cierres · Contabilidad Ferroviaria</title>
+<style>
+body{margin:0;font-family:"Lucida Sans Unicode","Lucida Grande",sans-serif;background:#41555F;color:#41555F;min-height:100vh}
+.wrap{display:flex;align-items:flex-start;justify-content:center;padding:6vh 12px}
+.b{background:#fff;border-radius:10px;padding:24px 26px;width:100%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+.b.ancho{max-width:980px}
+h1{font-size:18px;color:#D72830;margin:0 0 4px}h2{font-size:15px;color:#545859;margin:18px 0 6px}
+p{font-size:13px;margin:6px 0 12px;line-height:1.45}small{color:#7a8a92;font-size:11px}
+label{display:block;font-size:12px;margin:8px 0 2px;color:#545859}
+input[type=email],input[type=password],input[type=text],select{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #A5A5A5;border-radius:6px;font-size:14px;font-family:inherit}
+button{margin:10px 8px 0 0;background:#545859;color:#fff;border:0;border-radius:6px;padding:9px 14px;font-size:13px;cursor:pointer;font-family:inherit}
+button.pri{background:#D72830}button.lnk{background:none;color:#545859;text-decoration:underline;padding:4px 0}
+button:disabled{background:#A5A5A5;cursor:default}
+.e{color:#D72830;font-size:12px;min-height:16px;margin-top:6px}.ok{color:#69A341;font-size:12px}
+.corte{display:block;width:100%;text-align:left;background:#fff;color:#41555F;border:1px solid #A5A5A5;padding:11px 14px;margin:8px 0 0;font-size:14px}
+.corte:hover{background:#F2F2F2;border-color:#D72830}
+table{border-collapse:collapse;width:100%;font-size:12px;margin-top:8px}th{background:#545859;color:#fff;text-align:left;padding:6px}th:nth-child(even){background:#D72830}
+td{border-bottom:1px solid #E5E5E5;padding:6px;vertical-align:top}.chk{display:inline-block;margin:3px 10px 3px 0;font-size:12px}
+.chk input{margin-right:4px}.pill{display:inline-block;background:#F2F2F2;border-radius:10px;padding:1px 8px;margin:1px 3px 1px 0;font-size:11px}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>div{flex:1;min-width:200px}
+.aviso{background:#FFF2CC;border-radius:6px;padding:8px 10px;font-size:12px;margin:10px 0}
+</style></head>
+<body><div class="wrap"><div class="b" id="caja"></div></div>
+<script>
+(()=>{
+const CORTES={KCSM:'FXE-KCSM',FSR:'FXE-FSRR',LCD:'FXE-LFCD',FIT:'FXE-FIT',FSRR_CPKC:'FSRR-KCSM',FSRR_FXE:'FSRR-FXE',FSRR_LCD:'FSRR-LFCD',FSRR_FIT:'FSRR-FIT',FSRR_CGR:'FSRR-CGR',TODOS:'Todos los cortes (jefa)'};
+const ORDEN=['TODOS','KCSM','FSR','LCD','FIT','FSRR_CPKC','FSRR_FXE','FSRR_LCD','FSRR_FIT','FSRR_CGR'];
+const ROLES={admin:'Administradora (código y usuarios)',jefa:'Administradora (ve todos los cortes)',analista:'Analista'};
+const te=new TextEncoder(), td=new TextDecoder();
+const b64=u=>{u=new Uint8Array(u);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)};
+const ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const $=id=>document.getElementById(id);
+async function sha(s){ const h=new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode(s))); return [...h].map(x=>x.toString(16).padStart(2,'0')).join(''); }
+const idDe=e=>sha('fxe-usuario:'+String(e).trim().toLowerCase());
+async function kek(pw,salt,iter){ const k0=await crypto.subtle.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveKey']); return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},k0,{name:'AES-GCM',length:256},false,['encrypt','decrypt']); }
+async function aesKey(raw){ return crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['encrypt','decrypt']); }
+async function seal(key,bytes){ const iv=rnd(12); return {iv:b64(iv),ct:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,bytes))}; }
+async function open_(key,o){ return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:ub(o.iv)},key,ub(o.ct))); }
+async function gunzip(u){ return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); }
+function baja(nombre,txt,tipo){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type:tipo||'application/json'})); a.download=nombre; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500); }
+
+let U=null, YO=null, PW=null, DIR=null, CAMBIOS=false;
+
+async function cargar(){ const r=await fetch('usuarios.json',{cache:'no-store'}); if(!r.ok) throw new Error('No encontré usuarios.json'); U=await r.json(); }
+
+function pantallaLogin(msg){
+  $('caja').className='b';
+  $('caja').innerHTML='<h1>Generadores de cierres</h1><p>Contabilidad Ferroviaria · Interlíneas. Entra con tu correo y tu contraseña.</p>'+
+    '<label>Correo</label><input type="email" id="lE" autocomplete="username" placeholder="nombre@ferromex.mx">'+
+    '<label>Contraseña</label><input type="password" id="lP" autocomplete="current-password">'+
+    '<div class="e" id="lErr">'+esc(msg||'')+'</div><button class="pri" id="lGo">Entrar</button>'+
+    '<p><small>Si olvidaste tu contraseña, pídele a la administradora de usuarios que te asigne una nueva.</small></p>';
+  const go=async()=>{ const e=$('lE').value, p=$('lP').value; $('lErr').textContent='Verificando…'; $('lGo').disabled=true;
+    try{ await entrar(e,p); }catch(x){ console.error(x); $('lErr').textContent='Correo o contraseña incorrectos.'; $('lGo').disabled=false; } };
+  $('lGo').onclick=go; $('lP').onkeydown=ev=>{ if(ev.key==='Enter') go(); }; $('lE').onkeydown=ev=>{ if(ev.key==='Enter') $('lP').focus(); };
+  setTimeout(()=>$('lE').focus(),50);
+}
+
+async function entrar(e,p){
+  if(!U) await cargar();
+  const id=await idDe(e); const u=U.users.find(x=>x.id===id); if(!u) throw new Error('sin usuario');
+  const k=await kek(p,ub(u.salt),U.iter); const data=JSON.parse(td.decode(await open_(k,u.wrap)));
+  YO=data; PW=p;
+  if(YO.adm){ DIR=JSON.parse(td.decode(await open_(await aesKey(ub(YO.adm)),U.dir))); }
+  menu();
+}
+
+function menu(){
+  $('caja').className='b';
+  const cs=ORDEN.filter(c=>YO.cortes.includes(c));
+  $('caja').innerHTML='<h1>Hola, '+esc(YO.n.split(' ')[0])+'</h1><p>'+esc(ROLES[YO.rol]||YO.rol)+'. Elige el corte con el que vas a trabajar.</p>'+
+    cs.map(c=>'<button class="corte" data-c="'+c+'">'+esc(CORTES[c])+'</button>').join('')+
+    (YO.adm?'<button class="corte" id="mUs" style="border-color:#D72830"><b>Usuarios</b> · dar de alta, cambiar contraseñas y cortes</button>':'')+
+    '<div class="e" id="mErr"></div><button class="lnk" id="mOut">Cerrar sesión</button>';
+  document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>abrir(b.dataset.c));
+  if(YO.adm) $('mUs').onclick=usuarios;
+  $('mOut').onclick=()=>{ YO=null;PW=null;DIR=null; pantallaLogin(); };
+}
+
+async function abrir(c){
+  $('mErr').textContent='Abriendo '+CORTES[c]+'…';
+  try{
+    const r=await fetch('c/'+c+'.enc',{cache:'no-store'}); if(!r.ok) throw new Error('No encontré el generador de '+CORTES[c]);
+    const o=await r.json(); const html=td.decode(await gunzip(await open_(await aesKey(ub(YO.keys[c])),o)));
+    try{ sessionStorage.setItem('fxe_login_pw',YO.bk||PW); if(U.jefa) sessionStorage.setItem('fxe_jefa_key',JSON.stringify(U.jefa)); else sessionStorage.removeItem('fxe_jefa_key'); }catch(x){}
+    document.open(); document.write(html); document.close();
+  }catch(x){ console.error(x); $('mErr').textContent=x.message||'No pude abrir el corte.'; }
+}
+
+/* ---------------- Usuarios (solo administradora de usuarios) ---------------- */
+function genPass(){ const A='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'; const r=rnd(12); let s=''; for(let i=0;i<12;i++) s+=A[r[i]%A.length]; return s+'#'+(10+r[0]%90); }
+function usuarios(msg){
+  $('caja').className='b ancho';
+  const filas=DIR.map((d,i)=>'<tr><td><b>'+esc(d.n)+'</b><br><small>'+esc(d.e)+'</small></td><td>'+esc(ROLES[d.rol]||d.rol)+'</td><td>'+ORDEN.filter(c=>d.cortes.includes(c)).map(c=>'<span class="pill">'+esc(CORTES[c])+'</span>').join('')+'</td><td><button data-ed="'+i+'">Editar</button></td></tr>').join('');
+  $('caja').innerHTML='<h1>Usuarios</h1><p>Aquí das de alta, cambias contraseñas y cortes. Al terminar, baja el archivo <b>usuarios.json</b> y súbelo a GitHub (o mándaselo a Claude) para que los cambios apliquen.</p>'+
+    (CAMBIOS?'<div class="aviso">Tienes cambios sin publicar. Baja el usuarios.json y súbelo al repositorio.</div>':'')+
+    '<table><tr><th>Usuario</th><th>Rol</th><th>Cortes</th><th></th></tr>'+filas+'</table>'+
+    '<button id="uNew">Agregar usuario</button><button class="pri" id="uDl"'+(CAMBIOS?'':' disabled')+'>Bajar usuarios.json</button>'+
+    '<h2>Llave de la jefa</h2><p>'+(U.jefa?'Cargada (huella <b>'+esc(U.jefa.huella)+'</b>). Cada analista la recibe sola al abrir su corte.':'<b style="color:#D72830">Falta.</b> Cuando la jefa abra "Todos los cortes" por primera vez, que baje su llave (.fxekey) desde la tarjeta Seguridad y te la pase; cárgala aquí.')+'</p>'+
+    '<input type="file" id="uJefa" accept=".fxekey,application/json">'+
+    '<h2>Actualizar generadores</h2><p>Cuando Claude te pase versiones nuevas (Generador_Cierres_*.html), selecciónalas aquí: se cifran con la llave de cada corte y se bajan los archivos .enc para subirlos a la carpeta <b>c</b> del repositorio. Los .html sin cifrar nunca se suben.</p><input type="file" id="uGen" accept=".html" multiple>'+
+    '<div class="ok" id="uOk">'+esc(msg||'')+'</div><div class="e" id="uErr"></div><button class="lnk" id="uBack">Regresar</button>';
+  document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>editar(+b.dataset.ed));
+  $('uNew').onclick=()=>editar(-1); $('uBack').onclick=menu;
+  $('uDl').onclick=()=>{ baja('usuarios.json',JSON.stringify(U,null,1)); CAMBIOS=false; usuarios('Se bajó usuarios.json. Súbelo a GitHub reemplazando el anterior.'); };
+  $('uGen').onchange=async ev=>{ const fs=[...ev.target.files]; ev.target.value=''; const T={}; Object.entries(CORTES).forEach(([k,v])=>T[v]=k); T['TODOS_jefa']='TODOS'; let ok=[],bad=[];
+    for(const f of fs){ const m=f.name.match(/^Generador_Cierres_(.+?)(?: \(\d+\))?\.html$/); const c=m&&T[m[1]]; if(!c||!YO.all[c]){ bad.push(f.name); continue; }
+      const gz=new Uint8Array(await new Response(f.stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+      const o=await seal(await aesKey(ub(YO.all[c])),gz); baja(c+'.enc',JSON.stringify(o),'application/octet-stream'); ok.push(c+'.enc'); await new Promise(r=>setTimeout(r,400)); }
+    usuarios((ok.length?'Listos: '+ok.join(', ')+'. Súbelos a la carpeta c del repositorio.':'')+(bad.length?' No reconocí: '+bad.join(', '):'')); };
+  $('uJefa').onchange=async ev=>{ const f=ev.target.files[0]; if(!f) return; try{ const o=JSON.parse(await f.text()); if(o.tipo!=='fxe-llave-jefa'||!o.pub) throw 0; U.jefa={tipo:o.tipo,v:o.v,pub:o.pub,priv:o.priv,huella:o.huella,fecha:o.fecha}; CAMBIOS=true; usuarios('Llave de la jefa cargada. Baja el usuarios.json para publicarla.'); }catch(x){ $('uErr').textContent='Ese archivo no es una llave de jefa (.fxekey).'; } };
+}
+function editar(i){
+  const d=i>=0?DIR[i]:{n:'',e:'',rol:'analista',cortes:[],bk:b64(rnd(32))};
+  $('caja').innerHTML='<h1>'+(i>=0?'Editar usuario':'Agregar usuario')+'</h1>'+
+    '<div class="row"><div><label>Nombre</label><input type="text" id="eN" value="'+esc(d.n)+'"></div><div><label>Correo</label><input type="email" id="eE" value="'+esc(d.e)+'"'+(i>=0?' disabled':'')+'></div></div>'+
+    '<label>Rol</label><select id="eR">'+Object.entries(ROLES).map(([k,v])=>'<option value="'+k+'"'+(d.rol===k?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select>'+
+    '<label>Cortes</label><div>'+ORDEN.map(c=>'<label class="chk"><input type="checkbox" value="'+c+'"'+(d.cortes.includes(c)?' checked':'')+'>'+esc(CORTES[c])+'</label>').join('')+'</div>'+
+    '<label>Contraseña '+(i>=0?'nueva':'')+'</label><div class="row"><div><input type="text" id="eP" autocomplete="off" placeholder="Mínimo 10 caracteres"></div><div style="flex:0"><button id="eGen" style="margin-top:0">Generar</button></div></div>'+
+    '<p><small>Para cualquier cambio de este usuario hay que ponerle contraseña (la nueva o la que ya tiene). Dásela en persona o por un medio distinto al de la liga.</small></p>'+
+    '<div class="e" id="eErr"></div><button class="pri" id="eOk">Guardar</button>'+(i>=0&&d.e!==YO.e?'<button id="eDel">Quitar usuario</button>':'')+'<button class="lnk" id="eBack">Cancelar</button>';
+  $('eGen').onclick=()=>{ $('eP').value=genPass(); };
+  $('eBack').onclick=()=>usuarios();
+  if($('eDel')) $('eDel').onclick=async()=>{ if(!confirm('¿Quitar a '+d.n+'?')) return; const id=await idDe(d.e); U.users=U.users.filter(x=>x.id!==id); DIR.splice(i,1); await guardarDir(); CAMBIOS=true; usuarios(d.n+' ya no tiene acceso (cuando publiques el usuarios.json).'); };
+  $('eOk').onclick=async()=>{
+    const n=$('eN').value.trim(), e=$('eE').value.trim().toLowerCase(), rol=$('eR').value, p=$('eP').value;
+    const cortes=[...document.querySelectorAll('.chk input:checked')].map(x=>x.value);
+    if(!n||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return $('eErr').textContent='Revisa nombre y correo.';
+    if(!cortes.length) return $('eErr').textContent='Elige al menos un corte.';
+    if(p.length<10) return $('eErr').textContent='La contraseña debe tener al menos 10 caracteres.';
+    if(i<0&&DIR.some(x=>x.e===e)) return $('eErr').textContent='Ese correo ya existe.';
+    $('eErr').textContent='Guardando…';
+    try{
+      const keys={}; cortes.forEach(c=>keys[c]=YO.all[c]);
+      const bk=d.bk||b64(rnd(32)); const pay={n,e,rol,cortes,keys,bk}; if(rol==='admin'){ pay.adm=YO.adm; pay.all=YO.all; }
+      const salt=rnd(16); const k=await kek(p,salt,U.iter);
+      const entry={id:await idDe(e),salt:b64(salt),wrap:await seal(k,te.encode(JSON.stringify(pay)))};
+      U.users=U.users.filter(x=>x.id!==entry.id).concat([entry]);
+      const dd={n,e,rol,cortes,bk}; if(i>=0) DIR[i]=dd; else DIR.push(dd);
+      await guardarDir(); CAMBIOS=true;
+      if(e===YO.e){ YO=pay; PW=p; }
+      usuarios('Guardado '+n+'. Baja el usuarios.json para publicarlo.');
+    }catch(x){ console.error(x); $('eErr').textContent='No se pudo guardar: '+(x.message||x); }
+  };
+}
+async function guardarDir(){ U.dir=await seal(await aesKey(ub(YO.adm)),te.encode(JSON.stringify(DIR))); }
+
+pantallaLogin();
+cargar().catch(e=>pantallaLogin('No pude cargar la lista de usuarios: '+e.message));
+})();
+</script></body></html>
